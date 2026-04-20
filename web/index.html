@@ -1,0 +1,920 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Mock Equity Market Kernel</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="top-toolbar">
+    <div class="toolbar-brand">
+      <h1>Mock Equity Market Kernel</h1>
+      <p class="muted">
+        Hierarchy-ready market simulator with realtime controls, configurable order distributions, and live market-depth overlays.
+      </p>
+    </div>
+
+    <div class="toolbar-controls">
+      <div class="grid two toolbar-inputs">
+        <label>Ticks / second<input type="number" id="ticks-per-second" name="ticks_per_second" step="0.1" min="0.1" value="2"></label>
+        <label>Depth levels<input type="number" id="book-depth" name="book_depth" step="1" min="1" max="30" value="12"></label>
+      </div>
+      <div class="runtime-meta top-runtime">
+        <span id="runtime-status" class="status-badge paused">Paused</span>
+        <p id="runtime-detail" class="muted">Server runner is idle.</p>
+      </div>
+      <div class="grid two toolbar-view-inputs">
+        <label>View level<select id="view-scope-select"></select></label>
+        <label>View target<select id="view-target-select"></select></label>
+      </div>
+      <div class="button-row toolbar-buttons">
+        <button type="button" id="start-btn">Start Realtime</button>
+        <button type="button" id="pause-btn">Pause</button>
+        <button type="button" id="reset-btn">Reset</button>
+        <button type="button" id="step-btn">Step 1</button>
+        <button type="button" id="step10-btn">Step 10</button>
+        <button type="button" id="run-btn">Run Remaining</button>
+        <button type="button" id="export-btn">Export Latest Logs</button>
+        <button type="button" id="save-preset-btn">Save Preset</button>
+        <button type="button" id="load-preset-btn">Load Saved Preset</button>
+        <button type="button" id="reset-defaults-btn">Reset To Default</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="app-shell">
+    <aside class="panel controls-panel">
+      <h2>Configuration</h2>
+      <p class="muted">
+        Random-participant controls, distribution editors, and liquidity setup.
+      </p>
+
+      <form id="config-form">
+        <section>
+          <h2>Core</h2>
+          <div class="grid two">
+            <label>Seed<input type="number" name="rng_seed" step="1"></label>
+            <label>Tick Limit (0 = unbounded)<input type="number" name="n_ticks" step="1" min="0"></label>
+            <label>Starting Price<input type="number" name="starting_price" step="0.01"></label>
+            <label>Participant Slots<input type="number" name="participant_slots" step="1"></label>
+            <label>Min Tick<input type="number" name="min_tick" step="0.01"></label>
+            <label>Price Floor<input type="number" name="price_floor" step="0.01"></label>
+          </div>
+        </section>
+
+        <details class="advanced-options-card">
+          <summary>Hierarchy config</summary>
+          <p class="muted">
+            Edit the market, sector, industry, and asset tree. The current trading loop still routes through one primary asset.
+          </p>
+          <label>Hierarchy JSON<textarea id="hierarchy-config" rows="16" spellcheck="false"></textarea></label>
+        </details>
+
+        <section>
+          <h2>Random participant controls</h2>
+          <div class="grid two">
+            <label>Action Probability<input type="number" name="action_probability" step="0.01" min="0" max="1"></label>
+            <label>Buy Probability<input type="number" name="buy_probability" step="0.01" min="0" max="1"></label>
+            <label>Market Order Ratio<input type="number" name="market_order_ratio" step="0.01" min="0" max="1"></label>
+            <label>Adaptive Order Ratio<input type="number" name="adaptive_order_ratio" step="0.01" min="0" max="1"></label>
+            <label>Cancellation Probability<input type="number" name="cancellation_probability" step="0.01" min="0" max="1"></label>
+          </div>
+        </section>
+
+        <details class="advanced-options-card">
+          <summary>Event model</summary>
+          <p class="muted">
+            Random and periodic events publish independent current-value signals that decay over time and shift participant side pressure plus spread placement.
+          </p>
+          <div class="grid two">
+            <label>Random event probability / tick<input type="number" id="event-random-probability" step="0.001" min="0" max="1"></label>
+            <label>Periodic interval mean<input type="number" id="event-periodic-interval-mean" step="1" min="1"></label>
+            <label>Periodic interval SD<input type="number" id="event-periodic-interval-std" step="0.1" min="0"></label>
+            <label>Periodic ECV lead mean<input type="number" id="event-periodic-lead-mean" step="1" min="0"></label>
+            <label>Periodic ECV lead SD<input type="number" id="event-periodic-lead-std" step="0.1" min="0"></label>
+            <label>Periodic CV change mean<input type="number" id="event-periodic-change-mean" step="0.1"></label>
+            <label>Periodic CV change SD<input type="number" id="event-periodic-change-std" step="0.1" min="0"></label>
+            <label>Random CV change mean<input type="number" id="event-random-change-mean" step="0.1"></label>
+            <label>Random CV change SD<input type="number" id="event-random-change-std" step="0.1" min="0"></label>
+            <label>Time decay coefficient<input type="number" id="event-time-decay-coefficient" step="0.01" min="0"></label>
+            <label>Time decay exponent<input type="number" id="event-time-decay-exponent" step="0.05" min="0"></label>
+            <label>Squared error coefficient<input type="number" id="event-squared-error-coefficient" step="0.1" min="0"></label>
+            <label>Squared error exponent<input type="number" id="event-squared-error-exponent" step="0.05" min="0"></label>
+            <label>Intercept<input type="number" id="event-intercept" step="0.01"></label>
+            <label>No-effect window (%)<input type="number" id="event-no-effect-window-pct" step="0.01" min="0"></label>
+            <label>Buy-probability sensitivity<input type="number" id="event-buy-prob-sensitivity" step="0.01" min="0"></label>
+            <label>Offset low sensitivity<input type="number" id="event-offset-low-sensitivity" step="0.01" min="0"></label>
+            <label>Offset high sensitivity<input type="number" id="event-offset-high-sensitivity" step="0.01" min="0"></label>
+            <label>Offset scale sensitivity<input type="number" id="event-offset-scale-sensitivity" step="0.01" min="0"></label>
+            <label>Offset shape sensitivity<input type="number" id="event-offset-shape-sensitivity" step="0.01" min="0"></label>
+            <label>Offset max sensitivity<input type="number" id="event-offset-max-sensitivity" step="0.01" min="0"></label>
+          </div>
+          <svg id="event-equation-preview" class="preview-chart" viewBox="0 0 360 180" preserveAspectRatio="none"></svg>
+          <p id="event-equation-summary" class="muted">No event equation preview.</p>
+        </details>
+
+        <details class="advanced-options-card" open>
+          <summary>Validation Debug Controls</summary>
+          <p class="muted">
+            Lightweight tuning hooks for propagation, sensitivity, damping, persistent unwind, and the demo hybrid-aging event type used by validation presets.
+          </p>
+          <div class="grid two">
+            <label>Propagation strength<input type="number" id="debug-propagation-strength" step="0.05" min="0"></label>
+            <label>Asset event sensitivity<input type="number" id="debug-event-sensitivity" step="0.05" min="0"></label>
+            <label>Parent feedback strength<input type="number" id="debug-feedback-strength" step="0.5" min="0"></label>
+            <label>Flow skew damping<input type="number" id="debug-flow-skew-damping" step="0.05" min="0"></label>
+            <label>Feedback damping<input type="number" id="debug-feedback-damping" step="0.05" min="0"></label>
+            <label>Volatility floor<input type="number" id="debug-stability-vol-floor" step="0.0005" min="0"></label>
+            <label>Z-score damping<input type="number" id="debug-stability-zscore-strength" step="0.05" min="0"></label>
+            <label>Bias reversal damping<input type="number" id="debug-bias-reversal-damping" step="0.05" min="0"></label>
+            <label>Persistent unwind ticks<input type="number" id="debug-persistent-unwind" step="1" min="0"></label>
+            <label>Hybrid band start %<input type="number" id="debug-hybrid-band-start" step="0.01" min="0"></label>
+            <label>Hybrid band growth %<input type="number" id="debug-hybrid-band-growth" step="0.01" min="0"></label>
+            <label>Hybrid pull start<input type="number" id="debug-hybrid-pull-start" step="0.05" min="0"></label>
+            <label>Hybrid pull decay<input type="number" id="debug-hybrid-pull-decay" step="0.01" min="0"></label>
+          </div>
+        </details>
+
+        <section class="distribution-card">
+          <div class="section-heading">
+            <h2>Order size distribution</h2>
+            <select id="order-size-kind">
+              <option value="uniform">uniform</option>
+              <option value="power">power</option>
+              <option value="weibull">weibull</option>
+            </select>
+          </div>
+          <div id="order-size-params" class="grid two"></div>
+          <svg id="order-size-preview" class="preview-chart" viewBox="0 0 360 160" preserveAspectRatio="none"></svg>
+          <p id="order-size-preview-summary" class="muted">No distribution preview.</p>
+        </section>
+
+        <section class="distribution-card">
+          <div class="section-heading">
+            <h2>Spread / offset distribution</h2>
+            <select id="limit-offset-kind">
+              <option value="uniform">uniform</option>
+              <option value="power">power</option>
+              <option value="weibull">weibull</option>
+            </select>
+          </div>
+          <div id="limit-offset-params" class="grid two"></div>
+          <svg id="limit-offset-preview" class="preview-chart" viewBox="0 0 360 160" preserveAspectRatio="none"></svg>
+          <p id="limit-offset-preview-summary" class="muted">Buy probability skews buy-side and sell-side placement for shaped distributions.</p>
+        </section>
+
+        <section class="distribution-card">
+          <div class="section-heading">
+            <h2>Adaptive initial offset distribution</h2>
+            <select id="adaptive-offset-kind">
+              <option value="uniform">uniform</option>
+              <option value="power">power</option>
+              <option value="weibull">weibull</option>
+            </select>
+          </div>
+          <div id="adaptive-offset-params" class="grid two"></div>
+          <svg id="adaptive-offset-preview" class="preview-chart" viewBox="0 0 360 160" preserveAspectRatio="none"></svg>
+          <p id="adaptive-offset-preview-summary" class="muted">Adaptive offsets are fractions of the reference price and retain buy/sell skew controls.</p>
+        </section>
+
+        <details class="advanced-options-card">
+          <summary>Adaptive execution</summary>
+          <p class="muted">
+            Stateful hybrid order controls: reference anchoring, hysteresis, cooldown, freeze, and escalation.
+          </p>
+          <div class="grid two">
+            <label>Reference price mode
+              <select id="adaptive-reference-mode">
+                <option value="mid_or_last">Mid or last</option>
+                <option value="midprice">Midprice</option>
+                <option value="last_trade">Last trade</option>
+                <option value="last_price">Last price</option>
+                <option value="best_bid">Best bid</option>
+                <option value="best_ask">Best ask</option>
+              </select>
+            </label>
+            <label>Min offset<input type="number" id="adaptive-min-offset" step="0.0001" min="0"></label>
+            <label>Offset decay / tick<input type="number" id="adaptive-offset-decay" step="0.01" min="0"></label>
+            <label>Cooldown ticks<input type="number" id="adaptive-cooldown-ticks" step="1" min="0"></label>
+            <label>Hysteresis ticks<input type="number" id="adaptive-hysteresis-ticks" step="0.1" min="0"></label>
+            <label>Hysteresis spread weight<input type="number" id="adaptive-hysteresis-spread-weight" step="0.01" min="0"></label>
+            <label>Hysteresis volatility weight<input type="number" id="adaptive-hysteresis-volatility-weight" step="0.01" min="0"></label>
+            <label>Freeze distance ticks<input type="number" id="adaptive-freeze-distance-ticks" step="0.1" min="0"></label>
+            <label>Freeze min ticks<input type="number" id="adaptive-freeze-min-ticks" step="1" min="0"></label>
+            <label>Toward reprice fraction<input type="number" id="adaptive-toward-fraction" step="0.01" min="0" max="1"></label>
+            <label>Away reprice fraction<input type="number" id="adaptive-away-fraction" step="0.01" min="0" max="1"></label>
+            <label>Stage boost<input type="number" id="adaptive-stage-boost" step="0.01" min="0"></label>
+            <label>Marketable stage<input type="number" id="adaptive-marketable-stage" step="1" min="0"></label>
+            <label>Aggressive cross ticks<input type="number" id="adaptive-cross-ticks" step="0.1" min="0"></label>
+            <label>Max repricings<input type="number" id="adaptive-max-reprices" step="1" min="0"></label>
+            <label>Hard cancel age<input type="number" id="adaptive-hard-cancel-age" step="1" min="0"></label>
+            <label>Urgency scale<input type="number" id="adaptive-urgency-scale" step="0.01" min="0"></label>
+            <label>Escalation ages<input type="text" id="adaptive-escalation-ages" placeholder="6, 12, 20"></label>
+          </div>
+        </details>
+
+        <section>
+          <h2>Cooldown distribution</h2>
+          <div class="grid two">
+            <label>Low<input type="number" name="cooldown_low" step="1"></label>
+            <label>High<input type="number" name="cooldown_high" step="1"></label>
+          </div>
+        </section>
+
+        <section>
+          <h2>Bootstrap liquidity</h2>
+          <div class="grid two">
+            <label>Levels<input type="number" name="bootstrap_book_levels" step="1"></label>
+            <label>Size per level<input type="number" name="bootstrap_level_size" step="1"></label>
+            <label>Price step<input type="number" name="bootstrap_price_step" step="0.01"></label>
+          </div>
+        </section>
+      </form>
+    </aside>
+
+    <main class="main-panel">
+      <section class="summary-grid section-summary">
+        <div class="card"><span class="label">Viewing</span><span id="view-target-value" class="value">--</span></div>
+        <div class="card"><span class="label">Tick</span><span id="tick-value" class="value">0</span></div>
+        <div class="card"><span class="label">Last</span><span id="last-price-value" class="value">--</span></div>
+        <div class="card"><span class="label">Mid</span><span id="mid-value" class="value">--</span></div>
+        <div class="card"><span class="label">Spread</span><span id="spread-value" class="value">--</span></div>
+        <div class="card"><span class="label">Current Value</span><span id="top-current-value" class="value">--</span></div>
+        <div class="card"><span class="label">Flow Skew</span><span id="top-flow-skew-value" class="value">0.000</span></div>
+        <div class="card"><span class="label">Depth Skew</span><span id="top-depth-skew-value" class="value">0.000</span></div>
+        <div class="card"><span class="label">Runtime</span><span id="runtime-value" class="value">Paused</span></div>
+        <div class="card"><span class="label">Tick Limit</span><span id="tick-limit-value" class="value">Unbounded</span></div>
+        <div class="card"><span class="label">Held Shares</span><span id="held-shares-value" class="value">0</span></div>
+        <div class="card"><span class="label">Outstanding Orders</span><span id="outstanding-orders-value" class="value">0</span></div>
+      </section>
+
+      <section class="card stable-card section-performance">
+        <div class="chart-header">
+          <div>
+            <h2>Performance</h2>
+            <p id="performance-summary" class="muted">Use Reset To Default to reopen startup settings and enable bottleneck tracking.</p>
+          </div>
+        </div>
+        <pre id="performance-box" class="pre-box modifier-order-box">Performance tracking is disabled.</pre>
+      </section>
+
+      <section class="card validation-card section-validation-lab">
+        <div class="chart-header stacked">
+          <div>
+            <h2>Verification Lab</h2>
+            <p id="validation-summary-text" class="muted">Load a preset to validate propagation, co-movement, expectations, persistence, and lagged feedback.</p>
+          </div>
+          <div class="validation-toolbar-grid">
+            <label>Scenario<select id="scenario-select"></select></label>
+            <label>Focus asset<select id="focus-asset-select"></select></label>
+            <label>Focus node<select id="focus-node-select"></select></label>
+          </div>
+        </div>
+        <div class="button-row validation-buttons">
+          <button type="button" id="load-scenario-btn">Load Preset</button>
+          <button type="button" id="run-scenario-btn">Run Scenario</button>
+          <button type="button" id="step-scenario-btn">Run Scenario Window</button>
+        </div>
+        <p id="scenario-description" class="muted">Scenario descriptions appear here.</p>
+        <div class="table-scroll event-mini-scroll">
+          <table>
+            <thead><tr><th>Check</th><th>Status</th><th>Detail</th></tr></thead>
+            <tbody id="validation-assertions-table"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card hierarchy-card section-hierarchy-inspector">
+        <div class="chart-header">
+          <div>
+            <h2>Hierarchy Inspector</h2>
+            <p id="hierarchy-summary" class="muted">Runtime node values and market-cap weighted aggregate returns.</p>
+          </div>
+        </div>
+        <div id="hierarchy-tree" class="hierarchy-tree-panel"></div>
+      </section>
+
+      <section class="card hierarchy-health-card section-hierarchy-health">
+        <div class="chart-header">
+          <div>
+            <h2>Hierarchy Health</h2>
+            <p id="hierarchy-health-summary" class="muted">Current market, sector, industry, and asset return diagnostics.</p>
+          </div>
+        </div>
+        <div class="event-inspector-grid">
+          <section class="event-inspector-panel">
+            <div class="chart-header">
+              <h3>Markets</h3>
+              <p class="muted">Top-level aggregate returns.</p>
+            </div>
+            <div class="table-scroll event-mini-scroll">
+              <table>
+                <thead><tr><th>Node</th><th>Value</th><th>Ret</th><th>Event</th><th>Feedback</th></tr></thead>
+                <tbody id="market-health-table"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="event-inspector-panel">
+            <div class="chart-header">
+              <h3>Sectors</h3>
+              <p class="muted">Sector co-movement and concentration.</p>
+            </div>
+            <div class="table-scroll event-mini-scroll">
+              <table>
+                <thead><tr><th>Node</th><th>Value</th><th>Ret</th><th>Event</th><th>Feedback</th></tr></thead>
+                <tbody id="sector-health-table"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="event-inspector-panel">
+            <div class="chart-header">
+              <h3>Industries</h3>
+              <p class="muted">Industry rollups and node bias.</p>
+            </div>
+            <div class="table-scroll event-mini-scroll">
+              <table>
+                <thead><tr><th>Node</th><th>Value</th><th>Ret</th><th>Event</th><th>Feedback</th></tr></thead>
+                <tbody id="industry-health-table"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="event-inspector-panel">
+            <div class="chart-header">
+              <h3>Assets</h3>
+              <p class="muted">Per-asset returns and active modifier load.</p>
+            </div>
+            <div class="table-scroll event-mini-scroll">
+              <table>
+                <thead><tr><th>Asset</th><th>Px</th><th>Ret</th><th>Event</th><th>Feedback</th></tr></thead>
+                <tbody id="asset-health-table"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <section class="card modifier-card section-modifier">
+        <div class="chart-header">
+          <div>
+            <h2>Modifier Diagnostics</h2>
+            <p id="modifier-summary-text" class="muted">Selected-asset composition, propagated sources, and lagged return feedback.</p>
+          </div>
+        </div>
+        <div class="event-inspector-grid">
+          <section class="event-inspector-panel">
+            <div class="chart-header">
+              <h3>Selected view breakdown</h3>
+              <p class="muted">Current modifier composition for the active market, sector, industry, or asset view.</p>
+            </div>
+            <div class="table-scroll event-mini-scroll">
+              <table>
+                <thead><tr><th>Component</th><th>Value</th><th>Detail</th></tr></thead>
+                <tbody id="selected-modifier-breakdown"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="event-inspector-panel">
+            <div class="chart-header">
+              <h3>Focused node state</h3>
+              <p class="muted">Current event value, return state, and active counts for the selected node.</p>
+            </div>
+            <div class="table-scroll event-mini-scroll">
+              <table>
+                <thead><tr><th>Metric</th><th>Value</th><th>Context</th></tr></thead>
+                <tbody id="focused-node-table"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="event-inspector-panel">
+            <div class="chart-header">
+              <h3>Selected asset sources</h3>
+              <p class="muted">Largest propagated event and return-feedback terms for the focused asset.</p>
+            </div>
+            <div class="table-scroll stable event-log-scroll">
+              <table>
+                <thead><tr><th>Target</th><th>Source</th><th>Kind</th><th>Distance</th><th>Driver</th><th>Effect</th></tr></thead>
+                <tbody id="modifier-source-table"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="event-inspector-panel">
+            <div class="chart-header">
+              <h3>Timestep order</h3>
+              <p class="muted">Execution order for one simulation step.</p>
+            </div>
+            <pre id="modifier-timestep-order" class="pre-box modifier-order-box"></pre>
+          </section>
+        </div>
+      </section>
+
+      <section class="validation-chart-grid section-validation-charts">
+        <section class="card chart-card compact">
+          <div class="chart-header">
+            <div>
+              <h2>Asset Price Series</h2>
+              <p id="selected-price-summary" class="muted">Selected asset price path over the visible window.</p>
+            </div>
+          </div>
+          <svg id="selected-asset-price-chart" viewBox="0 0 960 260" preserveAspectRatio="none"></svg>
+        </section>
+
+        <section class="card chart-card compact">
+          <div class="chart-header">
+            <div>
+              <h2>Aggregate Return Series</h2>
+              <p id="aggregate-return-summary" class="muted">Market, sector, and industry returns for the focused asset path.</p>
+            </div>
+          </div>
+          <svg id="aggregate-return-chart" viewBox="0 0 960 260" preserveAspectRatio="none"></svg>
+        </section>
+
+        <section class="card chart-card compact">
+          <div class="chart-header">
+            <div>
+              <h2>Modifier Contributions</h2>
+              <p id="modifier-contribution-summary" class="muted">Selected asset event and modifier components over time.</p>
+            </div>
+          </div>
+          <svg id="modifier-contribution-chart" viewBox="0 0 960 260" preserveAspectRatio="none"></svg>
+        </section>
+
+        <section class="card chart-card compact">
+          <div class="chart-header">
+            <div>
+              <h2>Expected Vs Realized</h2>
+              <p id="expected-realized-summary" class="muted">Lead-in expectations and realized values for the focused node.</p>
+            </div>
+          </div>
+          <svg id="expected-realized-chart" viewBox="0 0 960 260" preserveAspectRatio="none"></svg>
+        </section>
+
+        <section class="card chart-card compact">
+          <div class="chart-header">
+            <div>
+              <h2>Persistent State Effect</h2>
+              <p id="persistent-effect-summary" class="muted">Persistent state contribution and propagated persistent term over time.</p>
+            </div>
+          </div>
+          <svg id="persistent-effect-chart" viewBox="0 0 960 260" preserveAspectRatio="none"></svg>
+        </section>
+
+        <section class="card chart-card compact">
+          <div class="chart-header">
+            <div>
+              <h2>Parent Feedback Contribution</h2>
+              <p id="parent-feedback-summary" class="muted">Lagged parent-return feedback contribution over time.</p>
+            </div>
+          </div>
+          <svg id="parent-feedback-chart" viewBox="0 0 960 260" preserveAspectRatio="none"></svg>
+        </section>
+      </section>
+
+      <section class="card chart-card section-price-path">
+        <div class="chart-header stacked">
+          <div>
+            <h2>Price path</h2>
+            <p id="price-stats" class="muted">No ticks yet.</p>
+          </div>
+          <div class="chart-tools">
+            <label class="inline-toggle">
+              <input type="checkbox" id="overlay-toggle" checked>
+              Show depth / orderflow overlay
+            </label>
+            <div class="inline-actions">
+              <button type="button" id="follow-view-btn">Follow Live</button>
+              <button type="button" id="reset-view-btn">Reset View</button>
+            </div>
+            <p class="muted">Wheel to zoom. Drag to pan.</p>
+          </div>
+        </div>
+        <svg id="price-chart" viewBox="0 0 960 360" preserveAspectRatio="none"></svg>
+      </section>
+
+      <section class="card chart-card compact section-volume">
+        <div class="chart-header">
+          <h2>Volume</h2>
+          <p class="muted">Executed quantity per tick.</p>
+        </div>
+        <svg id="volume-chart" viewBox="0 0 960 260" preserveAspectRatio="none"></svg>
+      </section>
+
+      <section class="card event-flow-card section-event-state">
+        <div class="chart-header">
+          <h2>Event state</h2>
+          <p id="event-summary-text" class="muted">Hierarchy-aware event state is idle.</p>
+        </div>
+        <section class="summary-grid compact-summary-grid">
+          <div class="card"><span class="label">Current Value</span><span id="current-value-value" class="value">100.00</span></div>
+          <div class="card"><span class="label">Expected Value</span><span id="expected-current-value" class="value">--</span></div>
+          <div class="card"><span class="label">Net Bias</span><span id="event-bias-value" class="value">0.000</span></div>
+          <div class="card"><span class="label">Next Lead</span><span id="next-expected-post-value" class="value">--</span></div>
+          <div class="card"><span class="label">Next Periodic</span><span id="next-periodic-value" class="value">--</span></div>
+          <div class="card"><span class="label">Active Signals</span><span id="active-signal-count-value" class="value">0</span></div>
+        </section>
+        <div class="event-inspector-grid">
+          <section class="event-inspector-panel">
+            <div class="chart-header">
+              <h3>Focused active events</h3>
+              <p class="muted">Active transient and lead-in signals for the selected node.</p>
+            </div>
+            <div class="table-scroll event-mini-scroll">
+              <table>
+                <thead><tr><th>Node</th><th>Phase</th><th>Signal</th><th>FV</th><th>Effect</th></tr></thead>
+                <tbody id="active-transient-table"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="event-inspector-panel">
+            <div class="chart-header">
+              <h3>Upcoming scheduled</h3>
+              <p class="muted">Lead-in expectations and pending releases for the selected node.</p>
+            </div>
+            <div class="table-scroll event-mini-scroll">
+              <table>
+                <thead><tr><th>Node</th><th>State</th><th>Lead</th><th>Release</th><th>Exp</th><th>Real</th><th>Surprise</th></tr></thead>
+                <tbody id="scheduled-upcoming-table"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="event-inspector-panel">
+            <div class="chart-header">
+              <h3>Persistent controls</h3>
+              <p class="muted">Manual activation/deactivation for configured persistent definitions.</p>
+            </div>
+            <div id="persistent-controls" class="persistent-controls-panel"></div>
+          </section>
+
+          <section class="event-inspector-panel">
+            <div class="chart-header">
+              <h3>Persistent states</h3>
+              <p class="muted">Active and unwinding persistent conditions for the selected node.</p>
+            </div>
+            <div class="table-scroll event-mini-scroll">
+              <table>
+                <thead><tr><th>Node</th><th>Key</th><th>Status</th><th>Delta</th><th>Mult</th><th>Remain</th><th>Raw</th></tr></thead>
+                <tbody id="persistent-event-table"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="event-inspector-panel">
+            <div class="chart-header">
+              <h3>Recent realized events</h3>
+              <p class="muted">Recent expected, realized, and persistent transitions for the selected node.</p>
+            </div>
+            <div class="table-scroll stable event-log-scroll">
+              <table>
+                <thead><tr><th>Tick</th><th>Node</th><th>Type</th><th>Value</th><th>Delta</th><th>Release</th></tr></thead>
+                <tbody id="event-log-table"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <section class="split-grid orderflow-grid section-order-book">
+        <div class="card stable-card order-book-card">
+          <div class="chart-header">
+            <h2>Order book depth</h2>
+            <p id="book-summary" class="muted">Top levels and resting order queue.</p>
+          </div>
+          <div class="book-grid">
+            <div class="table-scroll book-ladder-scroll">
+              <table>
+                <thead><tr><th colspan="4">Bids</th></tr><tr><th>Price</th><th>Qty</th><th>Orders</th><th>Cum Qty</th></tr></thead>
+                <tbody id="bids-table"></tbody>
+              </table>
+            </div>
+            <div class="table-scroll book-ladder-scroll">
+              <table>
+                <thead><tr><th colspan="4">Asks</th></tr><tr><th>Price</th><th>Qty</th><th>Orders</th><th>Cum Qty</th></tr></thead>
+                <tbody id="asks-table"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="table-scroll tall stable">
+            <table>
+              <thead>
+                <tr>
+                  <th>Side</th>
+                  <th>Price</th>
+                  <th>Queue</th>
+                  <th>Owner</th>
+                  <th>Type</th>
+                  <th>Original</th>
+                  <th>Filled</th>
+                  <th>Remaining</th>
+                  <th>Age</th>
+                  <th>Adaptive State</th>
+                </tr>
+              </thead>
+              <tbody id="book-detail-table"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card stable-card">
+          <h2>Recent trades</h2>
+          <div class="table-scroll stable">
+            <table>
+              <thead><tr><th>Tick</th><th>Asset</th><th>Price</th><th>Qty</th><th>Buyer</th><th>Seller</th></tr></thead>
+              <tbody id="trades-table"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="card analytics-card section-options-viz">
+        <div class="chart-header stacked">
+          <div>
+            <h2>Options Surface</h2>
+            <p id="options-summary-text" class="muted">Loading options analytics.</p>
+          </div>
+          <details class="advanced-options-card analytics-menu" open>
+            <summary>Customize</summary>
+            <div class="grid analytics-controls-grid">
+              <label>Model
+                <select id="options-model-select">
+                  <option value="parametric_surface">Parametric Surface</option>
+                  <option value="event_mixture">Event Mixture</option>
+                  <option value="flat">Flat / Null</option>
+                </select>
+              </label>
+              <label>Smile maturity
+                <select id="options-smile-maturity-select"></select>
+              </label>
+              <label>Smile metric
+                <select id="options-smile-metric-select">
+                  <option value="call_ivs">Call IV</option>
+                  <option value="put_ivs">Put IV</option>
+                  <option value="call_prices">Call Price</option>
+                  <option value="put_prices">Put Price</option>
+                </select>
+              </label>
+              <label>Maturities (ticks)<input type="text" id="options-maturities-input" value="5, 10, 21, 42, 63, 126"></label>
+              <label>Strike grid (spot mults)<input type="text" id="options-strikes-input" value="0.8, 0.9, 0.95, 1.0, 1.05, 1.1, 1.2"></label>
+            </div>
+          </details>
+        </div>
+        <div class="analytics-visual-grid">
+          <section class="event-inspector-panel">
+            <div class="chart-header">
+              <div>
+                <h3>ATM Term Structure</h3>
+                <p class="muted">ATM IV and event bumps across the selected maturity grid.</p>
+              </div>
+            </div>
+            <svg id="options-term-chart" viewBox="0 0 960 260" preserveAspectRatio="none"></svg>
+          </section>
+
+          <section class="event-inspector-panel">
+            <div class="chart-header">
+              <div>
+                <h3>Smile Slice</h3>
+                <p id="options-smile-summary" class="muted">Selected maturity strike slice.</p>
+              </div>
+            </div>
+            <svg id="options-smile-chart" viewBox="0 0 960 260" preserveAspectRatio="none"></svg>
+          </section>
+
+          <section class="event-inspector-panel">
+            <div class="chart-header">
+              <div>
+                <h3>Surface Parameters</h3>
+                <p class="muted">ATM, skew, curvature, event bump, and stress premium by maturity.</p>
+              </div>
+            </div>
+            <div class="table-scroll event-mini-scroll">
+              <table>
+                <thead><tr><th>Mat</th><th>ATM</th><th>Dn Skew</th><th>Up Skew</th><th>Curve</th><th>Event</th><th>Stress</th></tr></thead>
+                <tbody id="options-parameter-table"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="event-inspector-panel">
+            <div class="chart-header">
+              <div>
+                <h3>Smile Quotes</h3>
+                <p class="muted">Strike-aligned quote rows for the selected maturity slice.</p>
+              </div>
+            </div>
+            <div class="table-scroll event-mini-scroll">
+              <table>
+                <thead><tr><th>Strike</th><th>Call IV</th><th>Put IV</th><th>Call Px</th><th>Put Px</th></tr></thead>
+                <tbody id="options-quote-table"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <section class="card analytics-card section-short-interest">
+        <div class="chart-header stacked">
+          <div>
+            <h2>Short Interest</h2>
+            <p id="short-interest-summary-text" class="muted">Loading short-interest analytics.</p>
+          </div>
+          <details class="advanced-options-card analytics-menu">
+            <summary>Customize</summary>
+            <div class="grid analytics-controls-grid">
+              <label>Lookback (ticks)<input type="number" id="short-lookback-input" min="20" step="1" value="180"></label>
+              <label>Volume avg window<input type="number" id="short-volume-lookback-input" min="5" step="1" value="20"></label>
+              <label>Base short %<input type="number" id="short-base-pct-input" min="0" step="0.1" value="8"></label>
+              <label>Max short %<input type="number" id="short-max-pct-input" min="1" step="0.1" value="55"></label>
+              <label>Float shares<input type="number" id="short-float-shares-input" min="1" step="1000" value="1000000"></label>
+              <label>Ticks / day<input type="number" id="short-ticks-per-day-input" min="1" step="1" value="20"></label>
+            </div>
+          </details>
+        </div>
+        <div class="analytics-visual-grid analytics-visual-grid-two">
+          <section class="event-inspector-panel">
+            <div class="chart-header">
+              <div>
+                <h3>Short Crowding Series</h3>
+                <p class="muted">Proxy short interest, utilization, squeeze risk, and borrow pressure over time.</p>
+              </div>
+            </div>
+            <svg id="short-interest-chart" viewBox="0 0 960 260" preserveAspectRatio="none"></svg>
+          </section>
+
+          <section class="event-inspector-panel">
+            <div class="chart-header">
+              <div>
+                <h3>Current Summary</h3>
+                <p class="muted">Latest proxy short-interest state for the selected asset.</p>
+              </div>
+            </div>
+            <div class="table-scroll event-mini-scroll">
+              <table>
+                <thead><tr><th>Metric</th><th>Value</th><th>Context</th></tr></thead>
+                <tbody id="short-interest-table"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <section class="card analytics-card section-prv">
+        <div class="chart-header stacked">
+          <div>
+            <h2>PRV</h2>
+            <p id="prv-summary-text" class="muted">Loading PRV analytics.</p>
+          </div>
+          <details class="advanced-options-card analytics-menu">
+            <summary>Customize</summary>
+            <div class="grid analytics-controls-grid">
+              <label>Compare model
+                <select id="prv-model-select">
+                  <option value="parametric_surface">Parametric Surface</option>
+                  <option value="event_mixture">Event Mixture</option>
+                  <option value="flat">Flat / Null</option>
+                </select>
+              </label>
+              <label>Lookback (ticks)<input type="number" id="prv-lookback-input" min="20" step="1" value="60"></label>
+              <label>Vol window (ticks)<input type="number" id="prv-vol-window-input" min="5" step="1" value="30"></label>
+              <label>Ticks / day<input type="number" id="prv-ticks-per-day-input" min="1" step="1" value="20"></label>
+              <label>Maturities (ticks)<input type="text" id="prv-maturities-input" value="5, 10, 21, 42, 63, 126"></label>
+              <label>Reversion (ticks)<input type="number" id="prv-reversion-ticks-input" min="1" step="1" value="42"></label>
+            </div>
+          </details>
+        </div>
+        <div class="analytics-visual-grid analytics-visual-grid-two">
+          <section class="event-inspector-panel">
+            <div class="chart-header">
+              <div>
+                <h3>Forecast History</h3>
+                <p id="prv-history-caption" class="muted">Annualized realized vol, proxy forecast, and proxy premium over time.</p>
+              </div>
+            </div>
+            <svg id="prv-chart" viewBox="0 0 960 260" preserveAspectRatio="none"></svg>
+          </section>
+
+          <section class="event-inspector-panel">
+            <div class="chart-header">
+              <div>
+                <h3>Current Curve</h3>
+                <p id="prv-curve-summary" class="muted">Compare realized anchor, PRV proxy, and a selected model.</p>
+              </div>
+            </div>
+            <svg id="prv-curve-chart" viewBox="0 0 960 260" preserveAspectRatio="none"></svg>
+          </section>
+        </div>
+      </section>
+
+      <section class="card analytics-card section-rates">
+        <div class="chart-header stacked">
+          <div>
+            <h2>Rates</h2>
+            <p id="rates-summary-text" class="muted">Loading rates analytics.</p>
+          </div>
+          <details class="advanced-options-card analytics-menu">
+            <summary>Customize</summary>
+            <div class="grid analytics-controls-grid">
+              <label>Base risk-free<input type="number" id="rates-base-rate-input" min="0" step="0.001" value="0.04"></label>
+              <label>Dividend yield<input type="number" id="rates-dividend-yield-input" min="0" step="0.001" value="0.015"></label>
+              <label>Borrow base spread<input type="number" id="rates-borrow-base-spread-input" min="0" step="0.001" value="0.02"></label>
+              <label>Borrow stress weight<input type="number" id="rates-borrow-stress-weight-input" min="0" step="0.001" value="0.08"></label>
+              <label>Borrow crowding weight<input type="number" id="rates-borrow-crowding-weight-input" min="0" step="0.001" value="0.06"></label>
+              <label>Term slope<input type="number" id="rates-term-slope-input" step="0.001" value="0.01"></label>
+            </div>
+          </details>
+        </div>
+        <div class="analytics-visual-grid analytics-visual-grid-two">
+          <section class="event-inspector-panel">
+            <div class="chart-header">
+              <div>
+                <h3>Term Rates</h3>
+                <p class="muted">Risk-free, dividend, borrow, funding, and carry term structure.</p>
+              </div>
+            </div>
+            <svg id="rates-term-chart" viewBox="0 0 960 260" preserveAspectRatio="none"></svg>
+          </section>
+
+          <section class="event-inspector-panel">
+            <div class="chart-header">
+              <div>
+                <h3>Current Curve Summary</h3>
+                <p class="muted">Current rate stack near the front of the selected term grid.</p>
+              </div>
+            </div>
+            <div class="table-scroll event-mini-scroll">
+              <table>
+                <thead><tr><th>Maturity</th><th>RF</th><th>Div</th><th>Borrow</th><th>Funding</th><th>Carry</th><th>Rebate</th></tr></thead>
+                <tbody id="rates-table"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <section class="split-grid orderflow-grid section-order-secondary">
+        <div class="card stable-card">
+          <h2>Recent warnings / rejections</h2>
+          <div class="table-scroll stable">
+            <table>
+              <thead><tr><th>Tick</th><th>Asset</th><th>Order</th><th>Reason</th></tr></thead>
+              <tbody id="warnings-table"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card stable-card">
+          <h2>Run consistency</h2>
+          <pre id="consistency-box" class="pre-box"></pre>
+        </div>
+      </section>
+
+      <section class="card stable-card orderflow-card section-recent-orders">
+        <div class="chart-header">
+          <h2>Recent Submitted Orders History</h2>
+          <p id="recent-orders-summary" class="muted">Submission history only, not live working orders.</p>
+        </div>
+        <div class="table-scroll tall stable">
+          <table>
+            <thead><tr><th>Tick</th><th>Asset</th><th>Side</th><th>Type</th><th>Qty</th><th>Price</th><th>Order ID</th><th>Status</th><th>Details</th></tr></thead>
+            <tbody id="orders-table"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="startup-hierarchy-modal" class="startup-modal-backdrop" hidden>
+    <div class="startup-modal-card" role="dialog" aria-modal="true" aria-labelledby="startup-hierarchy-title">
+      <h2 id="startup-hierarchy-title">Choose Market Size</h2>
+      <p class="muted">
+        Select how many sectors, industries per sector, and assets per industry to generate for the initial market hierarchy.
+      </p>
+      <form id="startup-hierarchy-form" class="startup-modal-form">
+        <div class="grid two">
+          <label>Sectors<input type="number" id="startup-sector-count" min="1" max="12" step="1" required></label>
+          <label>Industries / sector<input type="number" id="startup-industry-count" min="1" max="12" step="1" required></label>
+          <label>Assets / industry<input type="number" id="startup-asset-count" min="1" max="16" step="1" required></label>
+        </div>
+        <label class="startup-toggle">
+          <input type="checkbox" id="startup-performance-tracking">
+          <span>Track performance bottlenecks</span>
+        </label>
+        <p class="muted startup-modal-note">
+          Larger hierarchies increase the amount of simulated state and can slow the browser view.
+        </p>
+        <div class="startup-modal-actions">
+          <button type="submit" id="startup-hierarchy-submit">Launch Market</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
